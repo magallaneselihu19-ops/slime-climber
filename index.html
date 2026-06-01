@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Slime Infinite Climber - Final Launch Edition</title>
+    <style>
+        body, html { margin: 0; padding: 0; overflow: hidden; background-color: #020205; font-family: 'Segoe UI', sans-serif; user-select: none; touch-action: none; }
+        canvas { display: block; margin: 0 auto; }
+        
+        #hud { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(6, 6, 12, 0.95); border: 2px solid #1a1a2e; padding: 10px 15px; border-radius: 10px; color: white; pointer-events: none; z-index: 10; box-shadow: 0 4px 20px rgba(0,0,0,0.9); width: 85%; max-width: 340px; box-sizing: border-box; }
+        .stat-row { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 0.95em; font-weight: bold; }
+        .score-val { color: #ffcc00; font-family: monospace; }
+        .height-val { color: #00bfff; font-family: monospace; }
+        .zone-val { color: #a855f7; text-transform: uppercase; text-shadow: 0 0 6px rgba(168,85,247,0.5); }
+        
+        #buff-container { margin-top: 5px; background: #111; height: 6px; border-radius: 3px; overflow: hidden; display: none; border: 1px solid #333; }
+        #buff-bar { background: #00ffcc; width: 100%; height: 100%; }
+        
+        #aviso-foco { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #00ffcc; background: rgba(0,0,0,0.95); padding: 15px 20px; border-radius: 8px; border: 2px dashed #00ffcc; font-size: 1.1em; text-align: center; pointer-events: none; animation: parpadeo 1.5s infinite; z-index: 20; width: 80%; max-width: 280px; }
+        @keyframes parpadeo { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+    </style>
+</head>
+<body>
+
+    <div id="aviso-foco">💥 USA LAS FLECHAS / WASD O TOCA LA PANTALLA 💥</div>
+
+    <div id="hud">
+        <div class="stat-row">
+            <span>🌌 <span id="lbl-zona" class="zone-val">SUBURBIOS NEÓN</span></span>
+            <span>📏 <span id="lbl-altura" class="height-val">0 m</span></span>
+        </div>
+        <div class="stat-row" style="margin-bottom: 0;">
+            <span>🪙 Monedas: <span id="lbl-monedas" class="score-val">0</span></span>
+            <span>🏆 Récord: <span id="lbl-record" style="color: #ffaa00; font-family: monospace;">0 m</span></span>
+        </div>
+        <div id="buff-container"><div id="buff-bar"></div></div>
+    </div>
+
+    <canvas id="juegoCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('juegoCanvas');
+const ctx = canvas.getContext('2d');
+
+function ajustarPantalla() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+ajustarPantalla();
+
+let estadoJuego = "JUGANDO"; 
+const inputs = { moverIzquierda: false, moverDerecha: false, moverArriba: false, moverAbajo: false };
+
+function removerCartelAviso() {
+    const aviso = document.getElementById('aviso-foco');
+    if (aviso) aviso.remove();
+}
+
+window.addEventListener('keydown', (e) => {
+    removerCartelAviso();
+    const k = e.key.toLowerCase();
+    if (k === 'a' || e.key === 'ArrowLeft')  inputs.moverIzquierda = true;
+    if (k === 'd' || e.key === 'ArrowRight') inputs.moverDerecha = true;
+    if (k === 'w' || e.key === 'ArrowUp')    inputs.moverArriba = true;
+    if (k === 's' || e.key === 'ArrowDown')  inputs.moverAbajo = true;
+    if (estadoJuego === "GAMEOVER") reiniciarMundo();
+});
+
+window.addEventListener('keyup', (e) => {
+    const k = e.key.toLowerCase();
+    if (k === 'a' || e.key === 'ArrowLeft')  inputs.moverIzquierda = false;
+    if (k === 'd' || e.key === 'ArrowRight') inputs.moverDerecha = false;
+    if (k === 'w' || e.key === 'ArrowUp')    inputs.moverArriba = false;
+    if (k === 's' || e.key === 'ArrowDown')  inputs.moverAbajo = false;
+});
+
+function manejarInteraccionFisica(clientX, clientY) {
+    removerCartelAviso();
+    if (estadoJuego === "GAMEOVER") { reiniciarMundo(); return; }
+    
+    if (estadoJuego === "LABERINTO") {
+        const midX = window.innerWidth / 2;
+        const midY = window.innerHeight / 2;
+        inputs.moverIzquierda = clientX < midX - 50;
+        inputs.moverDerecha = clientX > midX + 50;
+        inputs.moverArriba = clientY < midY - 50;
+        inputs.moverAbajo = clientY > midY + 50;
+    } else {
+        if (clientX < window.innerWidth / 2) {
+            inputs.moverIzquierda = true; inputs.moverDerecha = false;
+        } else {
+            inputs.moverDerecha = true; inputs.moverIzquierda = false;
+        }
+    }
+}
+
+window.addEventListener('touchstart', (e) => manejarInteraccionFisica(e.touches[0].clientX, e.touches[0].clientY));
+window.addEventListener('touchmove', (e) => manejarInteraccionFisica(e.touches[0].clientX, e.touches[0].clientY));
+window.addEventListener('touchend', () => { Object.keys(inputs).forEach(v => inputs[v] = false); });
+window.addEventListener('mousedown', (e) => manejarInteraccionFisica(e.clientX, e.clientY));
+window.addEventListener('mouseup', () => { Object.keys(inputs).forEach(v => inputs[v] = false); });
+
+// --- BIOMAS ---
+const zonasFase1 = [
+    { nombre: "Suburbios Neón", color: '#6366f1', colCuerpo: '#ff4466', colBorde: '#cc294b', bgI: '#05050f', bgF: '#111122' },
+    { nombre: "Ascenso Eléctrico", color: '#d946ef', colCuerpo: '#a855f7', colBorde: '#6b21a8', bgI: '#0e0216', bgF: '#22042d' },
+    { nombre: "Estratosfera Cyber", color: '#06b6d4', colCuerpo: '#06b6d4', colBorde: '#0891b2', bgI: '#010c16', bgF: '#042533' },
+    { nombre: "Vacío Cuántico", color: '#ffaa00', colCuerpo: '#ffaa00', colBorde: '#d97706', bgI: '#000402', bgF: '#000000' },
+    { nombre: "Núcleo de Plasma", color: '#ff4500', colCuerpo: '#ef4444', colBorde: '#991b1b', bgI: '#1a0200', bgF: '#0a0000' },
+    { nombre: "Aurora Sintética", color: '#10b981', colCuerpo: '#10b981', colBorde: '#047857', bgI: '#00120a', bgF: '#000502' },
+    { nombre: "Bruma de Nexo", color: '#8b5cf6', colCuerpo: '#c084fc', colBorde: '#6b21a8', bgI: '#0c021a', bgF: '#03000a' },
+    { nombre: "Falla Cronométrica", color: '#ec4899', colCuerpo: '#f472b6', colBorde: '#be185d', bgI: '#1f0210', bgF: '#0a0005' },
+    { nombre: "Horizonte Oscuro", color: '#4b5563', colCuerpo: '#374151', colBorde: '#1f2937', bgI: '#0a0a0f', bgF: '#020203' },
+    { nombre: "Singularidad Alfa", color: '#ffffff', colCuerpo: '#f3f4f6', colBorde: '#9ca3af', bgI: '#0f0f14', bgF: '#000000' }
+];
+
+const zonasFase2 = [
+    { nombre: "Hiperespacio", color: '#00ffcc', colCuerpo: '#00ffcc', colBorde: '#00b38f', bgI: '#001a14', bgF: '#000000' },
+    { nombre: "Criptovalle", color: '#f59e0b', colCuerpo: '#fbbf24', colBorde: '#b45309', bgI: '#1a1000', bgF: '#050300' },
+    { nombre: "Matriz Ancestral", color: '#34d399', colCuerpo: '#059669', colBorde: '#047857', bgI: '#021c10', bgF: '#000000' },
+    { nombre: "Nebulosa Roja", color: '#ef4444', colCuerpo: '#b91c1c', colBorde: '#7f1d1d', bgI: '#210202', bgF: '#050000' },
+    { nombre: "Abismo Estelar", color: '#3b82f6', colCuerpo: '#2563eb', colBorde: '#1d4ed8', bgI: '#02081a', bgF: '#000105' },
+    { nombre: "Vacío Cósmico", color: '#6366f1', colCuerpo: '#4f46e5', colBorde: '#3730a3', bgI: '#05051a', bgF: '#000000' },
+    { nombre: "Dimensión Espejo", color: '#a855f7', colCuerpo: '#e9d5ff', colBorde: '#7e22ce', bgI: '#14021c', bgF: '#020005' },
+    { nombre: "Núcleo de Antimateria", color: '#f43f5e', colCuerpo: '#fda4af', colBorde: '#be123c', bgI: '#1c0209', bgF: '#000000' },
+    { nombre: "Horizonte de Sucesos", color: '#9ca3af', colCuerpo: '#4b5563', colBorde: '#111827', bgI: '#08080c', bgF: '#000000' },
+    { nombre: "Eternidad Infinita", color: '#38bdf8', colCuerpo: '#e0f2fe', colBorde: '#0369a1', bgI: '#02151f', bgF: '#000000' }
+];
+
+// --- LABERINTO ---
+const mapaLaberintoEstructura = [
+    [1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    [1,2,0,0,0,0,1,1,0,0,0,0,0,1],
+    [1,0,1,1,1,0,1,1,0,1,1,1,0,1],
+    [1,0,1,3,1,0,0,0,0,1,3,1,0,1],
+    [1,0,1,1,1,1,1,1,1,1,1,1,0,1],
+    [1,0,0,0,0,1,3,3,1,0,0,0,0,1],
+    [1,1,1,1,0,1,1,1,1,0,1,1,1,1],
+    [3,3,3,1,0,0,0,0,0,0,1,3,3,3],
+    [1,1,1,1,0,1,1,1,1,0,1,1,1,1],
+    [1,0,0,0,0,0,1,1,0,0,0,0,0,1],
+    [1,0,1,1,1,0,1,1,0,1,1,1,0,1],
+    [1,0,0,0,1,0,0,0,0,1,0,0,0,1],
+    [1,1,1,0,1,1,1,1,1,1,0,1,1,1],
+    [1,0,0,0,0,0,0,0,0,0,0,0,0,1],
+    [1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+];
+let laberintoCeldas = [];
+let tTamaño = 0;
+
+let slime, plataformas = [], items = [], particulas = [], estrellas = [], planetas = [];
+let camaraY = 0, alturaMaxima = 0, proximaPlataformaY = 0, sueloInicialY = 0;
+let recordAbsoluto = parseInt(localStorage.getItem('portal_slime_high_score')) || 0;
+let hitoMonedasBoost = 200; 
+let prestigioLoop = 0;
+
+let zonaActualNombre = "Suburbios Neón";
+let flashAlpha = 0, colorFlash = "#fff";
+let anuncioZonaTimer = 0, anuncioZonaTexto = "";
+
+document.getElementById('lbl-record').innerText = `${recordAbsoluto} m`;
+
+function obtenerConfiguracionNivel(altura) {
+    let z;
+    let distMinY = 110, distMaxY = 130;
+    if (altura > 400) { distMinY = 130; distMaxY = 146; }
+    if (altura > 800) { distMinY = 138; distMaxY = 154; }
+    if (altura > 1500) { distMinY = 144; distMaxY = 162; }
+
+    if (altura < 1000) {
+        let idx = Math.floor(altura / 100);
+        z = zonasFase1[Math.min(idx, 9)];
+    } else {
+        let idx = Math.floor((altura - 1000) / 200);
+        z = zonasFase2[Math.min(idx, 9)];
+    }
+    return {
+        nombre: z.nombre, colorPlat: z.color, colCuerpo: z.colCuerpo, colBorde: z.colBorde,
+        distMinY: distMinY, distMaxY: distMaxY, bgInicio: z.bgI, bgFin: z.bgF
+    };
+}
+
+function inicializarCosmos() {
+    estrellas = [];
+    for (let i = 0; i < 65; i++) {
+        estrellas.push({ x: Math.random() * canvas.width, y: Math.random() * canvas.height, tam: 1 + Math.random() * 2, velParalaje: 0.15 + Math.random() * 0.35, brillo: Math.random() });
+    }
+    planetas = [
+        { xPct: 0.25, yPct: 0.15, radio: 35, color: '#e74c3c', velParalaje: 0.04 },
+        { xPct: 0.75, yPct: 0.65, radio: 22, color: '#3498db', velParalaje: 0.02 }
+    ];
+}
+
+function reiniciarMundo() {
+    const h = canvas.height, w = canvas.width;
+    sueloInicialY = h - 60; camaraY = 0; alturaMaxima = 0; estadoJuego = "JUGANDO"; hitoMonedasBoost = 200; prestigioLoop = 0;
+
+    slime = {
+        x: w * 0.5, y: sueloInicialY - 45, radio: 24, vx: 0, vy: -14,
+        velocidadActual: 8.5, friccion: 0.82, gravedad: 0.55,
+        estaSaltando: true, monedas: 0, scaleX: 1, scaleY: 1
+    };
+
+    plataformas = []; items = []; particulas = [];
+    zonaActualNombre = "Suburbios Neón"; flashAlpha = 0; anuncioZonaTimer = 0;
+    
+    inicializarCosmos();
+    plataformas.push({ x: 0, y: sueloInicialY, w: w, h: 200, color: '#14141c', colorBorde: '#ff4466', tipo: 'firme', temblorX: 0 });
+
+    proximaPlataformaY = sueloInicialY - 110;
+    for (let i = 0; i < 15; i++) generarPlataformaProcedimental();
+
+    document.getElementById('lbl-monedas').innerText = "0";
+    document.getElementById('lbl-altura').innerText = "0 m";
+}
+
+function activarModoLaberinto() {
+    estadoJuego = "LABERINTO";
+    flashAlpha = 0.9;
+    colorFlash = "#00ffcc";
+    anuncioZonaTimer = 160;
+    anuncioZonaTexto = "🌌 ¡DIMENSIÓN MAZE PAC-MAN! 🌌";
+    
+    const cols = mapaLaberintoEstructura[0].length;
+    const filas = mapaLaberintoEstructura.length;
+    tTamaño = Math.min(canvas.width / cols, (canvas.height - 80) / filas);
+    
+    let offsetX = (canvas.width - (cols * tTamaño)) / 2;
+    let offsetY = 60 + ((canvas.height - 80) - (filas * tTamaño)) / 2;
+
+    laberintoCeldas = [];
+    items = [];
+
+    for (let f = 0; f < filas; f++) {
+        for (let c = 0; c < cols; c++) {
+            let tipo = mapaLaberintoEstructura[f][c];
+            let cx = offsetX + (c * tTamaño);
+            let cy = offsetY + (f * tTamaño);
+
+            if (tipo === 1) {
+                laberintoCeldas.push({ x: cx, y: cy, w: tTamaño, h: tTamaño, tipo: 'pared' });
+            } else if (tipo === 2) {
+                laberintoCeldas.push({ x: cx, y: cy, w: tTamaño, h: tTamaño, tipo: 'portal' });
+            } else if (tipo === 0) {
+                items.push({ x: cx + tTamaño/2, y: cy + tTamaño/2, tipo: 'pildora', recolectado: false, foz: Math.random()*5 });
+            }
+        }
+    }
+    slime.x = canvas.width / 2;
+    slime.y = offsetY + (filas - 2) * tTamaño + tTamaño/2;
+    slime.vx = 0; slime.vy = 0;
+    slime.radio = tTamaño * 0.35;
+}
+
+function salirDeLaberinto() {
+    estadoJuego = "JUGANDO";
+    prestigioLoop++;
+    flashAlpha = 0.8;
+    colorFlash = "#ffaa00";
+    anuncioZonaTimer = 140;
+    anuncioZonaTexto = `🚀 PRESTIGIO CLIMB x${prestigioLoop}`;
+    
+    sueloInicialY = canvas.height - 80;
+    camaraY = 0;
+    slime.y = sueloInicialY - 50;
+    slime.x = canvas.width / 2;
+    slime.vy = -15;
+    
+    plataformas = [];
+    plataformas.push({ x: 0, y: sueloInicialY, w: canvas.width, h: 200, color: '#111', colorBorde: '#ffaa00', tipo: 'firme', temblorX: 0 });
+    proximaPlataformaY = sueloInicialY - 110;
+    for (let i = 0; i < 15; i++) generarPlataformaProcedimental();
+}
+
+function crearEstallidoParticulas(x, y, color, cant) {
+    for (let i = 0; i < cant; i++) {
+        particulas.push({ x: x, y: y, vx: (Math.random() - 0.5) * 8, vy: (Math.random() - 0.5) * 8, radio: 1.5 + Math.random() * 4, alpha: 1, decay: 0.01 + Math.random() * 0.015, color: color });
+    }
+}
+
+function generarPlataformaProcedimental() {
+    const w = canvas.width;
+    let ultimaPlat = plataformas[plataformas.length - 1];
+    let alturaEstimada = Math.floor((sueloInicialY - proximaPlataformaY) / 12) + (prestigioLoop * 3000);
+    let conf = obtenerConfiguracionNivel(alturaEstimada);
+
+    let deltaY = conf.distMinY + Math.random() * (conf.distMaxY - conf.distMinY);
+    if (ultimaPlat) proximaPlataformaY = ultimaPlat.y - deltaY;
+
+    let ancho = (110 + Math.random() * 65) / (1 + prestigioLoop * 0.1); 
+    let x = ultimaPlat && ultimaPlat.tipo !== 'firme' ? ultimaPlat.x + (ultimaPlat.w/2) - (ancho/2) + ((Math.random() * 440) - 220) : (w/2) - (ancho/2);
+
+    if (x < 20) x = 20;
+    if (x > w - ancho - 20) x = w - ancho - 20;
+
+    let tipoPlat = 'normal', colorCuerpo = '#1c1c28', colorBorde = conf.colorPlat;
+    let selectorTipo = Math.random();
+    if (alturaEstimada > 30) {
+        if (selectorTipo < 0.26) { tipoPlat = 'movil'; colorCuerpo = '#152238'; colorBorde = '#00bfff'; }
+        // Se asocian semillas de grietas precalculadas para evitar parpadeos caóticos
+        else if (selectorTipo < 0.50 && alturaEstimada > 120) { 
+            tipoPlat = 'rompible'; colorCuerpo = '#2d1810'; colorBorde = '#ef4444'; 
+        }
+    }
+
+    plataformas.push({ 
+        x: x, y: proximaPlataformaY, w: ancho, h: 20, color: colorCuerpo, colorBorde: colorBorde, 
+        tipo: tipoPlat, vx: tipoPlat === 'movil' ? (1.6 + Math.random() * 2) * (Math.random() > 0.5 ? 1 : -1) : 0, 
+        rompiendose: false, timerRuptura: 90, maxRuptura: 90, temblorX: 0 
+    });
+
+    let itemRand = Math.random();
+    if (itemRand < 0.12 && tipoPlat === 'normal') {
+        items.push({ x: x + ancho / 2, y: proximaPlataformaY - 12, tipo: 'resorte', recolectado: false, foz: 0 });
+    } else if (itemRand < 0.55) {
+        items.push({ x: x + ancho / 2, y: proximaPlataformaY - 32, tipo: 'moneda', recolectado: false, foz: Math.random() * 10 });
+    }
+}
+
+function actualizarFisicas() {
+    if (estadoJuego === "GAMEOVER") return;
+
+    particulas.forEach((p, idx) => { p.x += p.vx; p.y += p.vy; p.alpha -= p.decay; if (p.alpha <= 0) particulas.splice(idx, 1); });
+    if (flashAlpha > 0) flashAlpha -= 0.02;
+    if (anuncioZonaTimer > 0) anuncioZonaTimer--;
+
+    if (estadoJuego === "LABERINTO") {
+        let velocidadLab = tTamaño * 0.12;
+        let sigX = slime.x, sigY = slime.y;
+
+        if (inputs.moverIzquierda) sigX -= velocidadLab;
+        if (inputs.moverDerecha)   sigX += velocidadLab;
+        if (inputs.moverArriba)    sigY -= velocidadLab;
+        if (inputs.moverAbajo)     sigY += velocidadLab;
+
+        let colisionX = false, colisionY = false;
+        for (let celda of laberintoCeldas) {
+            if (celda.tipo === 'pared') {
+                if (sigX - slime.radio < celda.x + celda.w && sigX + slime.radio > celda.x && slime.y - slime.radio < celda.y + celda.h && slime.y + slime.radio > celda.y) colisionX = true;
+                if (slime.x - slime.radio < celda.x + celda.w && slime.x + slime.radio > celda.x && sigY - slime.radio < celda.y + celda.h && sigY + slime.radio > celda.y) colisionY = true;
+            }
+        }
+
+        if (!colisionX) slime.x = sigX;
+        if (!colisionY) slime.y = sigY;
+
+        if (slime.x < 0) slime.x = canvas.width;
+        if (slime.x > canvas.width) slime.x = 0;
+
+        for (let celda of laberintoCeldas) {
+            if (celda.tipo === 'portal') {
+                let distP = Math.hypot(slime.x - (celda.x + celda.w/2), slime.y - (celda.y + celda.h/2));
+                if (distP < slime.radio + celda.w/2) { salirDeLaberinto(); return; }
+            }
+        }
+
+        items.forEach(item => {
+            if (!item.recolectado) {
+                let dist = Math.hypot(slime.x - item.x, slime.y - item.y);
+                if (dist < slime.radio + 12) {
+                    item.recolectado = true; slime.monedas += 10;
+                    document.getElementById('lbl-monedas').innerText = slime.monedas;
+                    crearEstallidoParticulas(item.x, item.y, '#ffea00', 8);
+                    evaluarHitoMonedas();
+                }
+            }
+        });
+        return; 
+    }
+
+    // --- ESCALADA TRADICIONAL ---
+    if (inputs.moverIzquierda) slime.vx = -slime.velocidadActual;
+    if (inputs.moverDerecha)    slime.vx = slime.velocidadActual;
+    slime.vx *= slime.friccion; slime.vy += slime.gravedad; slime.x += slime.vx; slime.y += slime.vy;
+
+    if (slime.x < -slime.radio) slime.x = canvas.width + slime.radio;
+    if (slime.x > canvas.width + slime.radio) slime.x = -slime.radio;
+
+    plataformas.forEach((plat, index) => {
+        if (plat.tipo === 'movil') {
+            plat.x += plat.vx; if (plat.x < 10 || plat.x + plat.w > canvas.width - 10) plat.vx *= -1;
+        }
+        // Desintegración controlada progresiva (Fórmula de colapso lento)
+        if (plat.tipo === 'rompible' && plat.rompiendose) {
+            plat.timerRuptura--;
+            // El temblor incrementa exponencialmente conforme se acerca al quiebre total
+            let factorInestabilidad = (plat.maxRuptura - plat.timerRuptura) / plat.maxRuptura;
+            plat.temblorX = (Math.random() - 0.5) * (factorInestabilidad * 7);
+            
+            if (plat.timerRuptura <= 0) { 
+                crearEstallidoParticulas(plat.x + plat.w/2, plat.y + 10, '#ff4400', 16); 
+                plataformas.splice(index, 1); 
+            }
+        }
+    });
+
+    let puntoCamara = camaraY + canvas.height * 0.48;
+    if (slime.y < puntoCamara) camaraY -= (puntoCamara - slime.y);
+
+    let alturaActual = Math.floor((sueloInicialY - slime.radio - slime.y) / 12) + (prestigioLoop * 3000);
+    if (alturaActual > alturaMaxima) {
+        alturaMaxima = alturaActual;
+        document.getElementById('lbl-altura').innerText = `${alturaMaxima} m`;
+        
+        if (alturaMaxima >= 3000 && prestigioLoop === 0) { activarModoLaberinto(); return; }
+
+        let info = obtenerConfiguracionNivel(alturaMaxima);
+        const lblZ = document.getElementById('lbl-zona');
+        lblZ.innerText = info.nombre; lblZ.style.color = info.colorPlat;
+
+        if (info.nombre !== zonaActualNombre) {
+            zonaActualNombre = info.nombre; flashAlpha = 0.6; colorFlash = info.colorPlat;
+            anuncioZonaTexto = `ZONA: ${info.nombre.toUpperCase()}`; anuncioZonaTimer = 110;
+        }
+        if (alturaMaxima > recordAbsoluto) { recordAbsoluto = alturaMaxima; document.getElementById('lbl-record').innerText = `${recordAbsoluto} m`; localStorage.setItem('portal_slime_high_score', recordAbsoluto); }
+    }
+
+    if (proximaPlataformaY > camaraY - canvas.height) generarPlataformaProcedimental();
+    plataformas = plataformas.filter(p => p.tipo === 'firme' || p.y < camaraY + canvas.height + 150);
+
+    if (slime.vy > 0) { 
+        for (let plat of plataformas) {
+            if (slime.x + slime.radio * 0.4 > plat.x && slime.x - slime.radio * 0.4 < plat.x + plat.w) {
+                let piesSlime = slime.y + slime.radio;
+                if (piesSlime >= plat.y && piesSlime - slime.vy <= plat.y + 16) {
+                    slime.y = plat.y - slime.radio; slime.vy = -14.2;
+                    slime.scaleX = 1.3; slime.scaleY = 0.7; 
+                    if (plat.tipo === 'rompible') plat.rompiendose = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    items.forEach(item => {
+        if (!item.recolectado) {
+            if (item.tipo === 'resorte' && slime.vy > 0 && Math.abs(slime.x - item.x) < slime.radio + 16) {
+                let pies = slime.y + slime.radio;
+                if (pies >= item.y - 6 && pies - slime.vy <= item.y + 16) {
+                    slime.vy = -24.5; crearEstallidoParticulas(item.x, item.y, '#00ffff', 15);
+                }
+            } else if (item.tipo === 'moneda') {
+                let dist = Math.hypot(slime.x - item.x, (slime.y + slime.radio/2) - item.y);
+                if (dist < slime.radio + 20) {
+                    item.recolectado = true; slime.monedas += 10;
+                    document.getElementById('lbl-monedas').innerText = slime.monedas;
+                    crearEstallidoParticulas(item.x, item.y, '#ffd700', 12);
+                    evaluarHitoMonedas();
+                }
+            }
+        }
+    });
+
+    if (slime.y > camaraY + canvas.height + 100) estadoJuego = "GAMEOVER";
+    
+    slime.scaleX += (slime.vy < 0 ? 0.85 - slime.scaleX : 0.98 - slime.scaleX) * 0.15;
+    slime.scaleY += (slime.vy < 0 ? 1.15 - slime.scaleY : 1.02 - slime.scaleY) * 0.15;
+}
+
+function evaluarHitoMonedas() {
+    if (slime.monedas >= hitoMonedasBoost) {
+        hitoMonedasBoost += 200;
+        if (estadoJuego === "JUGANDO") {
+            slime.vy = -26; 
+            flashAlpha = 0.6; colorFlash = "#ffcc00";
+            anuncioZonaTexto = "⭐ ¡MEGA IMPULSO DE MONEDAS! ⭐"; anuncioZonaTimer = 90;
+            crearEstallidoParticulas(slime.x, slime.y, '#ffcc00', 35);
+        }
+    }
+}
+
+function dibujarMundo() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    let conf = obtenerConfiguracionNivel(alturaMaxima);
+    
+    let sky = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    sky.addColorStop(0, estadoJuego === "LABERINTO" ? '#020208' : conf.bgInicio);
+    sky.addColorStop(1, estadoJuego === "LABERINTO" ? '#070714' : conf.bgFin);
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    estrellas.forEach(est => {
+        let sy = (est.y - camaraY * (estadoJuego === "LABERINTO" ? 0 : est.velParalaje)) % canvas.height; if (sy < 0) sy += canvas.height;
+        ctx.fillStyle = `rgba(255, 255, 255, ${est.brillo * 0.6})`; ctx.fillRect(est.x, sy, est.tam, est.tam);
+    });
+
+    // --- RENDERIZADO LABERINTO ---
+    if (estadoJuego === "LABERINTO") {
+        laberintoCeldas.forEach(celda => {
+            if (celda.tipo === 'pared') {
+                ctx.fillStyle = '#111126'; ctx.fillRect(celda.x, celda.y, celda.w, celda.h);
+                ctx.strokeStyle = '#00ffcc'; ctx.lineWidth = 2; ctx.strokeRect(celda.x + 2, celda.y + 2, celda.w - 4, celda.h - 4);
+            } else if (celda.tipo === 'portal') {
+                ctx.save(); let pulse = 10 + Math.sin(Date.now()/100) * 5;
+                ctx.shadowBlur = pulse; ctx.shadowColor = '#d946ef'; ctx.fillStyle = '#d946ef';
+                ctx.beginPath(); ctx.arc(celda.x + celda.w/2, celda.y + celda.h/2, celda.w * 0.4, 0, Math.PI*2); ctx.fill(); ctx.restore();
+            }
+        });
+
+        items.forEach(item => {
+            if (!item.recolectado && item.tipo === 'pildora') {
+                ctx.save();
+                ctx.shadowBlur = 6; ctx.shadowColor = '#ffcc00';
+                ctx.fillStyle = '#ffcc00'; ctx.beginPath(); ctx.arc(item.x, item.y, 5, 0, Math.PI*2); ctx.fill();
+                ctx.restore();
+            }
+        });
+
+        ctx.save(); ctx.translate(slime.x, slime.y);
+        ctx.fillStyle = '#00ffcc'; ctx.shadowBlur = 12; ctx.shadowColor = '#00ffcc';
+        ctx.beginPath(); ctx.arc(0, 0, slime.radio, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(-4, -2, 2, 0, Math.PI*2); ctx.arc(4, -2, 2, 0, Math.PI*2); ctx.fill();
+        ctx.restore();
+    } 
+    // --- RENDERIZADO ESCALADA (CON DETALLES ARREGLADOS) ---
+    else {
+        ctx.save(); ctx.translate(0, -camaraY);
+        
+        plataformas.forEach(plat => {
+            ctx.save();
+            let px = plat.x + plat.temblorX;
+            
+            // Si se está rompiendo, reducimos la opacidad progresivamente
+            if (plat.tipo === 'rompible' && plat.rompiendose) {
+                ctx.globalAlpha = Math.max(0.2, plat.timerRuptura / plat.maxRuptura);
+            }
+            
+            // Cuerpo Base
+            ctx.fillStyle = plat.color; 
+            ctx.fillRect(px, plat.y, plat.w, plat.h);
+            
+            // Borde Superior de Energía
+            ctx.fillStyle = plat.colorBorde; 
+            ctx.fillRect(px, plat.y, plat.w, 4.5);
+
+            // DETALLE RESTAURADO: Líneas de Quiebre Estructural procedimental
+            if (plat.tipo === 'rompible' && plat.rompiendose) {
+                let progresoQuiebre = (plat.maxRuptura - plat.timerRuptura);
+                ctx.strokeStyle = 'rgba(255, 68, 0, 0.9)';
+                ctx.lineWidth = 2 + (progresoQuiebre * 0.03);
+                ctx.beginPath();
+                
+                // Grieta Izquierda
+                ctx.moveTo(px + 15, plat.y + 4);
+                ctx.lineTo(px + 30 + (plat.temblorX * 0.5), plat.y + 12);
+                ctx.lineTo(px + 22, plat.y + plat.h);
+                
+                // Grieta Central (se profundiza con el tiempo)
+                if (progresoQuiebre > 25) {
+                    ctx.moveTo(px + plat.w / 2 - 10, plat.y + 4);
+                    ctx.lineTo(px + plat.w / 2 + 5, plat.y + 10);
+                    ctx.lineTo(px + plat.w / 2 - 5, plat.y + plat.h);
+                }
+                
+                // Grieta Derecha
+                if (progresoQuiebre > 50) {
+                    ctx.moveTo(px + plat.w - 20, plat.y + 4);
+                    ctx.lineTo(px + plat.w - 35, plat.y + 14);
+                    ctx.lineTo(px + plat.w - 15, plat.y + plat.h);
+                }
+                ctx.stroke();
+            }
+            ctx.restore();
+        });
+
+        items.forEach(item => {
+            if (!item.recolectado) {
+                ctx.save(); let flotar = Math.sin((Date.now() / 200) + item.foz) * 4;
+                if (item.tipo === 'resorte') {
+                    ctx.translate(item.x, item.y); ctx.fillStyle = '#34495e'; ctx.fillRect(-16, 4, 32, 6);
+                    ctx.strokeStyle = '#00ffff'; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.moveTo(-10, 4); ctx.lineTo(10, 0); ctx.lineTo(-10, -4); ctx.lineTo(10, -8); ctx.stroke();
+                } 
+                // DETALLE RESTAURADO: Estilo de Moneda Arcade Ultra Detallada
+                else if (item.tipo === 'moneda') {
+                    ctx.translate(item.x, item.y + flotar);
+                    
+                    // Efecto de giro 3D fluido
+                    let escalaGiro = Math.sin(Date.now() / 150 + item.foz);
+                    ctx.scale(Math.abs(escalaGiro), 1);
+                    
+                    // Brillo exterior de neón
+                    ctx.shadowBlur = 12;
+                    ctx.shadowColor = (alturaMaxima >= 1000) ? '#00ffcc' : '#ffd700';
+                    
+                    // Cuerpo Exterior Dorado / Esmeralda
+                    ctx.fillStyle = (alturaMaxima >= 1000) ? '#00ffcc' : '#ffd700';
+                    ctx.beginPath(); ctx.arc(0, 0, 13, 0, Math.PI * 2); ctx.fill();
+                    
+                    // Bordes de acuñación pulidos
+                    ctx.strokeStyle = (alturaMaxima >= 1000) ? '#047857' : '#b8860b';
+                    ctx.lineWidth = 1.8; ctx.stroke();
+                    
+                    // Núcleo o relieve central estilizado
+                    ctx.fillStyle = (alturaMaxima >= 1000) ? '#e0f2fe' : '#ffffff';
+                    ctx.beginPath(); ctx.arc(0, 0, 7, 0, Math.PI * 2); ctx.fill();
+                    
+                    // Línea interna de diseño retro
+                    ctx.strokeStyle = (alturaMaxima >= 1000) ? '#00ffcc' : '#ffd700';
+                    ctx.lineWidth = 1; ctx.stroke();
+                }
+                ctx.restore();
+            }
+        });
+
+        // Slime Escalador
+        ctx.save(); ctx.translate(slime.x, slime.y + slime.radio); ctx.scale(slime.scaleX, slime.scaleY);
+        ctx.fillStyle = conf.colCuerpo; ctx.strokeStyle = conf.colBorde; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(0, -slime.radio, slime.radio, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#1e1e24'; ctx.beginPath(); ctx.arc(-7, -slime.radio - 2, 3.5, 0, Math.PI * 2); ctx.arc(7, -slime.radio - 2, 3.5, 0, Math.PI * 2); ctx.fill();
+        ctx.restore(); ctx.restore();
+    }
+
+    // Efectos de pantalla
+    particulas.forEach(p => { ctx.save(); ctx.globalAlpha = p.alpha; ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.radio, 0, Math.PI * 2); ctx.fill(); ctx.restore(); });
+
+    if (flashAlpha > 0) { ctx.save(); ctx.fillStyle = colorFlash; ctx.globalAlpha = flashAlpha; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.restore(); }
+
+    if (anuncioZonaTimer > 0) {
+        ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff'; ctx.shadowBlur = 15; ctx.shadowColor = colorFlash;
+        ctx.font = 'bold 20px monospace';
+        ctx.fillText(anuncioZonaTexto, canvas.width / 2, canvas.height * 0.35);
+        ctx.restore();
+    }
+
+    if (estadoJuego === "GAMEOVER") {
+        ctx.fillStyle = 'rgba(3, 3, 8, 0.96)'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ff4466'; ctx.font = 'bold 36px sans-serif'; ctx.fillText('FIN DEL VIAJE', canvas.width / 2, canvas.height / 2 - 40);
+        ctx.fillStyle = '#ffffff'; ctx.font = '18px sans-serif'; ctx.fillText(`Fase Máxima: ${alturaMaxima} m`, canvas.width / 2, canvas.height / 2 + 15);
+        ctx.fillStyle = '#ffcc00'; ctx.fillText(`🪙 Monedas: ${slime.monedas}`, canvas.width / 2, canvas.height / 2 + 45);
+        ctx.fillStyle = '#00ffcc'; ctx.font = 'bold 12px monospace'; ctx.fillText('[ HAZ CLICK / TOCA PARA REINTENTAR ]', canvas.width / 2, canvas.height / 2 + 100);
+    }
+}
+
+function bucleJuego() { actualizarFisicas(); dibujarMundo(); requestAnimationFrame(bucleJuego); }
+
+reiniciarMundo();
+bucleJuego();
+
+window.addEventListener('resize', () => { ajustarPantalla(); reiniciarMundo(); });
+</script>
+</body>
+</html>
